@@ -2,28 +2,18 @@
 I. Создание отдельно Git-репозитория
 II. Создать новый проект в Android-Studio.
 	I. В новом проекте создать module-library uikit. Создать папку с ресурсами drawable(изображения) и font(шрифты). В файле build.gradle.kts (: uikit) в блоке plugin{...} добавить строку alias(libs.plugins.kotlin.compose). В блок зависимостей в том же файле внести все зависимости из файла build.gradle.kts (: app). Синхронизировать.
-	II. Привязать проект к Git-репозиторию
-		В терминале Android-Studio выполнить команды:
-		git init
-		git branch -M main
-		git remote add origin [ссылка на git-репозиторий]
-		git add .
-		git commit -m "Initial UIKit library"
-		git push -u origin main
-		git checkout -b sprint-1
+	II. Привязываем проект к удаленному репозитрию:
+        В верхнем меню выбираем Git -> Manage Remotes ->:
+        Нажимаем на "+" и вставляем ссылку на свой репозиторий.
+        Далее делаем коммит проекта, изменяем имя главной ветки на main и пушим на гитхаб. (без .idea!!!)
 	III. Написание компонентов, цветов и типографики. Пушинг в ветку спринт-1. Запрос на слияние с main.
 III. Создание StoryBook для вывода основных компонентов на экран.
 	I. Создание отдельного Git-репозитория
 	II. Создание нового проекта в Android-Studio
-		I. Привязать новый проект к Git-репозиторию
-			В терминале Android-Studio выполнить команды:
-			git init
-			git branch -M main
-			git remote add origin [ссылка на git-репозиторий]
-			git add .
-			git commit -m "StoryBook"
-			git push -u origin main
-			git checkout -b sprint-1
+		I. Привязываем проект к удаленному репозитрию:
+           В верхнем меню выбираем Git -> Manage Remotes ->:
+           Нажимаем на "+" и вставляем ссылку на свой репозиторий.
+           Далее делаем коммит проекта, изменяем имя главной ветки на main и пушим на гитхаб. (без .idea!!!)
 III. Подключение UIKit с помощью JitPack
 	I. В подключаемом проекте, в файле build.gradle.kts(uikit):
        //...
