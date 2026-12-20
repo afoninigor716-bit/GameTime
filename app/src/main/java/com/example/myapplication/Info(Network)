@@ -1,0 +1,470 @@
+Разработка сетевого слоя (NetworkLayer)
+I. Создаем отдельный Git-репозиторий Network
+II. В Android-Studio создаем новый проект Network
+	I. В новом проекте создаем модуль-библиотеку network
+	II. Производим базовые настройки библиотеки:
+		I. **Добавь разрешения на интернет (`networklayer/src/main/AndroidManifest.xml`):** Впиши внутрь тега :
+
+		<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET" />
+            <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+        </manifest>
+
+		II. 2. **Подключи зависимости и публикацию (`networklayer/build.gradle.kts`):**
+	    В блок **`plugins { ... }`** добавь плагин сериализации (версия должна совпадать с версией `kotlin` из `gradle/libs.versions.toml`) и плагин публикации для JitPack:
+
+	    plugins {
+            alias(libs.plugins.android.library)
+            id("org.jetbrains.kotlin.plugin.serialization") version "2.2.10"
+            id("maven-publish")
+        }
+
+	    Внутрь блока **`android { ... }`** (на одном уровне с `defaultConfig`, а не внутри `compileSdk`!) добавь разрешение на публикацию релиза:
+
+	    publishing {
+            singleVariant("release")
+        }
+
+	    В блок **`dependencies { ... }`** добавь зависимости Supabase и Ktor:
+
+	    implementation(platform("io.github.jan-tennert.supabase:bom:3.1.1"))
+        implementation("io.github.jan-tennert.supabase:postgrest-kt")
+        implementation("io.github.jan-tennert.supabase:auth-kt")
+        implementation("io.github.jan-tennert.supabase:realtime-kt")
+        implementation("io.ktor:ktor-client-okhttp:3.0.3")
+
+	    III. Нажми **Sync Now** в правом верхнем углу экрана и дождись успешной сборки.
+III. Привязываем проект к удаленному репозитрию:
+	В верхнем меню выбираем Git -> Manage Remotes ->:
+	Нажимаем на "+" и вставляем ссылку на свой репозиторий.
+	Далее делаем коммит проекта, изменяем имя главной ветки на main и пушим на гитхаб. (без .idea!!!)
+IV. Создаем ветку sprint-2 и переключаемся на нее
+	Начинаем писать код в модуле начиная с чистого контракта (domain) к его реализации (data).
+	I. В корне модуля создаем две папки:
+	**domain** - слой бизнес-логики и публичный контракт («меню» возможностей) твоей сетевой библиотеки, единственный слой, который должно видеть основное приложение.
+		**/model** - дата-класс, где описываются сущности, необходимые для UI. Например, экран авторизации содержит поля для ввода имени, пользовательского имени, почты и телефона. Значит эти параметры идут в описание сущности в /model. И так со всеми экранами.
+		**/repository** - "меню" возможностей приложения. Написан на чистом Kotlin. Описывает все, что должно уметь приложение: авторизовывать, регистрировать, выходить из профиля, получать информацию об игроке/играх, редактировать профиль и тд. Сам ничего не реализует. Выглядит просто как функции с параметрами для дальнейших действий. Реализация этого репозитория происходит в data.
+	**data** - «машинное отделение» сетевой библиотеки, где скрыта вся техническая работа с сервером Supabase (запросы, парсинг JSON, логирование и обработка ошибок).
+		**/dto** - Модели для общения с базой данных (Data Transfer Object). Внутри по одному `internal data class` на каждую таблицу базы (например, `UserInfoDto`, `GameDto`). Точно повторяет структуру колонок в таблицах Supabase, чтобы превращать объекты в JSON и обратно. **Отличие от `domain/model`:** Здесь стоят сетевые аннотации `@Serializable` и `@SerialName("имя_колонки_в_бд")`, а поле `id: String? = null` может быть `null` (чтобы при создании новой записи база сама сгенерировала ID).
+		**/mapper** - Переводчики между `data` и `domain`. Внутри файлы с функциями-расширениями `toDomain()` и `toData()` (например, `UserInfoMapper.kt`, `GameMapper.kt`). - Превращает «грязный» сетевой `Dto` из базы в безопасную `Model` для экранов (заменяя `null` на пустые строки) и наоборот — готовит данные с экрана к отправке в базу.
+		**/network** - Точка подключения к серверу. - Хранит адрес сервера (`supabaseUrl`), ключ доступа (`supabaseKey`) и один раз создаёт клиент `SupabaseClient` с нужными модулями (`Auth`, `Postgrest`).
+		**/repository** - Исполнители реальных запросов. Внутри реализации интерфейсов из `domain` (`AuthRepositoryImpl`, `ProfileRepositoryImpl`, `GameRepositoryImpl`).
+	II. Пишем код в папках.
+		I. Начинаем с папки domain:
+		В папке /model создаем файл UserInfoModel (информация о пользователе), в котором прописываем data-класс, где указываем параметры необходимые для определения пользователя.
+
+		package com.example.network.domain.model
+
+        data class UserInfoModel(
+            val id: String = "",
+            val fullName: String,
+            val userName: String,
+            val mail: String,
+            val phone: String
+        )
+
+		Так же создаем файлы с информацией об игре (GameModel), профиле (ProfileInfoModel) и статистики (StatisticsModel), куда прописываем параметры, необходимые для определения этих сущностей.
+		В папке /repository создаем файл AuthRepository. В нем будет все, что связанно с  входом и аккаунтом. В нем пишем такие возможности приложения, как:
+		вход в аккаунт, регистрация и выход. Прописываем в файле AuthRepository интерфейс:
+
+		package com.example.network.domain.repository
+
+        import com.example.network.domain.model.UserInfoModel
+
+        interface AuthRepository {
+            suspend fun SignIn(mail: String, password: String)
+
+            suspend fun SignUp(userInfoModel: UserInfoModel, password: String)
+
+            suspend fun LogOut()
+        }
+
+		Далее создаем файлы с интерфейсами для профиля и статистки и для игры (ProfileRepository, GameRepository)
+	III. Создаем базы данных в SupaBase:
+		Регистрируемся/входим в аккаунт на сайте SupaBase, Создаем новый проект для приложения. В созданном проекте заходим в редактор таблиц в левом меню и создаем таблицу, в которой будет собрана вся информация о пользователях/игроках **UsersInfo**:
+	IV. Прописываем весь data-слой:
+		I. Начинаем с сетевого клиента SupsBase. В папке /network создаем файл SupaBase, куда пишем:
+
+		package com.example.network.data.network
+
+        import io.github.jan.supabase.SupabaseClient
+        import io.github.jan.supabase.auth.Auth
+        import io.github.jan.supabase.createSupabaseClient
+        import io.github.jan.supabase.postgrest.Postgrest
+
+        internal object SupaBase {
+            val supabase: SupabaseClient = createSupabaseClient(
+                supabaseUrl = "https://hnxjlnwvegwfmxyppksa.supabase.co",
+                supabaseKey = "sb_publishable_GAaZ1ZFTH_GR2W__SFBSFw_IVbPxF9G"
+            ){
+                install(Auth)
+                install(Postgrest)
+            }
+        }
+
+		Где supabaseUrl - ссылка на созданный проект, supabaseKey - API-ключ.
+		II. Далее прописываем DTO:
+		В папке /dto создаем файл UsersDto. DTO - **это «сетевые двойники» таблиц из Supabase, которые умеют превращаться в текст (JSON) для отправки по интернету и собираться обратно из ответа сервера.**
+		Как устроен DTO (3 главных правила):
+		**`@Serializable`:** Разрешает библиотеке `kotlinx.serialization` автоматически превращать этот Kotlin-класс в JSON и обратно.
+		**`@SerialName("имя_колонки")`:** Жёстко связывает имя колонки в Supabase (где всё пишется мелкими буквами через `_`, например `creator_id`) с красивой переменной в Kotlin (`creatorId`).
+		**`internal`:** Закрывает DTO внутри библиотеки, чтобы основное приложение видело только чистые модели из `domain`.
+		В этом файле прописываем все то, что есть в таблице Users из SupaBase:
+
+		package com.example.network.data.dto
+
+        import kotlinx.serialization.SerialName
+        import kotlinx.serialization.Serializable
+
+        @Serializable
+        internal data class UsersDto(
+            @SerialName("id")
+            val id: String? = null,
+
+            @SerialName("fullname")
+            val fullName: String = "",
+
+            @SerialName("username")
+            val userName: String = "",
+
+            @SerialName("mail")
+            val mail: String = "",
+
+            @SerialName("phone")
+            val phone: String = "",
+
+            @SerialName("status")
+            val status: String = "online",
+
+            @SerialName("earned")
+            val earned: Int = 0,
+
+            @SerialName("staked")
+            val staked: Int = 0,
+
+            @SerialName("rank")
+            val rank: String = "Bronze Player",
+
+        )
+
+		Так же создаем файл GamesDto и прописываем то же, что и в таблице Games.
+		III. Теперь прописываем мапперы. Создаем в папке /mapper файл UsersMapper. Задача мапперов перекладывать данные между «сетевыми» моделями (`Dto`) и чистыми моделями экранов (`Model`), безопасно заменяя `null` на пустые строки `""` и обратно.
+		В файле UsersMapper прописываем:
+
+		package com.example.network.data.mapper
+
+        import com.example.network.data.dto.UsersDto
+        import com.example.network.domain.model.ProfileInfoModel
+        import com.example.network.domain.model.UserInfoModel
+
+        internal fun UsersDto.toDomain(): UserInfoModel = UserInfoModel(
+            id = id?: "",
+            fullName = fullName,
+            userName = userName,
+            mail = mail,
+            phone = phone
+        )
+
+        internal fun UsersDto.toProfileModel(): ProfileInfoModel = ProfileInfoModel(
+            id = id?: "",
+            userName = userName,
+            status = status,
+            earned = earned,
+            staked = staked,
+            rank = rank
+        )
+
+        internal fun UserInfoModel.toData(): UsersDto = UsersDto(
+            id = id.ifEmpty { null },
+            fullName = fullName,
+            userName = userName,
+            mail = mail,
+            phone = phone
+        )
+
+		То же самое прописываем для файла GameInfoMapper:
+
+		package com.example.network.data.mapper
+
+        import com.example.network.data.dto.GameDto
+        import com.example.network.domain.model.GameModel
+
+        internal fun GameDto.toDomain(): GameModel = GameModel(
+            id = id ?: "",
+            title = title,
+            gameCategory = gameCategory,
+            winningPrice = winningPrice,
+            description = description,
+            status = status,
+            opponentId = opponentId ?: "",
+            opponentName = opponentName,
+            creatorId = creatorId?: "",
+            creatorName = creatorName,
+            winnerId = winnerId ?: ""
+        )
+
+        internal fun GameModel.toData(): GameDto = GameDto(
+            id = id.ifEmpty { null },
+            title = title,
+            gameCategory = gameCategory,
+            winningPrice = winningPrice,
+            description = description,
+            status = status,
+            creatorId = creatorId,
+            creatorName = creatorName,
+            opponentId = opponentId.ifEmpty { null },
+            opponentName = opponentName,
+            winnerId = winnerId.ifEmpty { null }
+        )
+
+		IV. Теперь реализовываем интерфейсы из domain. Создаем три файла AuthReposiroryImpl, ProfileRepositoryImpl и GameRepositoryImpl. В них реализовываем интерфейсы, прописанные в domain/repository.
+		В файле AuthRepositoryImpl прописываем:
+
+		package com.example.network.data.repository
+
+        import com.example.network.domain.model.UserInfoModel
+        import android.util.Log
+        import com.example.network.data.mapper.toData
+        import com.example.network.data.network.SupaBase
+        import com.example.network.domain.repository.AuthRepository
+        import io.github.jan.supabase.auth.auth
+        import io.github.jan.supabase.auth.providers.builtin.Email
+        import io.github.jan.supabase.postgrest.from
+
+        class AuthRepositoryImpl : AuthRepository{
+            private val supabase = SupaBase.supabase
+
+            override suspend fun SignUp(userInfoModel: UserInfoModel, password: String){
+                try{
+                    val result = supabase.auth.signUpWith(Email){
+                        email = userInfoModel.mail
+                        this.password = password
+                    }
+
+                    val currentId = result?.id ?: SupaBase.supabase.auth.currentUserOrNull()?.id?:""
+
+                    val userDto = userInfoModel.copy(id = currentId).toData()
+
+                    supabase.from("Users").insert(userDto)
+
+                    Log.i("AuthRepository", "[AuthRepository]: Регистрация - Создан пользователь ${userInfoModel.userName}")
+
+
+                }catch(e:Exception){
+                    Log.e("AuthRepository", "[AuthRepository]: Ошибка регистарции - ${e.message}")
+                    throw Exception(e.message ?: "Ошибка регистрации")
+                }
+            }
+
+            override suspend fun SignIn(mail: String, password: String){
+                try{
+                    supabase.auth.signInWith(Email){
+                        email = mail
+                        this.password = password
+                    }
+
+                    Log.i("AuthRepository", "[AuthRepository]: Вход - Успешная авторизация")
+                }catch (e: Exception){
+                    Log.e("AuthRepository", "[AuthRepository]: Ошибка входа - ${e.message}")
+                    throw Exception(e.message?:"Неверная почта или пароль")
+                }
+            }
+
+            override suspend fun LogOut(){
+                try {
+                    supabase.auth.signOut()
+                    Log.i("AuthRepository", "[AuthRepository]: Выход")
+                } catch (e: Exception) {
+                    Log.e("AuthRepository", "[AuthRepository]: Ошибка выхода — ${e.message}")
+                    throw Exception(e.message ?: "Ошибка выхода из аккаунта")
+                }
+            }
+
+        }
+
+		Далее реализовываем интерфейсы профиля:
+
+		package com.example.network.data.repository
+
+        import android.util.Log
+        import com.example.network.data.dto.UsersDto
+        import com.example.network.data.mapper.toProfileModel
+        import com.example.network.data.network.SupaBase
+        import com.example.network.domain.model.ProfileInfoModel
+        import com.example.network.domain.repository.ProfileRepository
+        import io.github.jan.supabase.auth.auth
+        import io.github.jan.supabase.postgrest.from
+
+        class ProfileRepositoryImpl : ProfileRepository{
+            private val supabase = SupaBase.supabase
+
+            override suspend fun GetInfoProfile() : ProfileInfoModel{
+                return try{
+                    supabase.auth.awaitInitialization()
+                    val userId = supabase.auth.currentUserOrNull()?.id
+                        ?: throw IllegalStateException("Пользователь не авторизован")
+
+                    val dto = supabase.from("Users")
+                        .select {
+                            filter { eq("id", userId) }
+                        }
+                        .decodeSingle<UsersDto>()
+
+                    Log.i("Profile", "[Profile]: Успешное получение информации профиля")
+                    dto.toProfileModel()
+                }catch (e: Exception){
+                    Log.e("Profile", "[Profile]: Ошибка - ${e.message}")
+                    throw Exception(e.message?: "Ошибка")
+                }
+            }
+
+            override suspend fun EditProfile(newUserName: String) {
+                try {
+                    supabase.auth.awaitInitialization()
+                    val userId = supabase.auth.currentUserOrNull()?.id
+                        ?: throw IllegalStateException("Пользователь не авторизован")
+
+                    supabase.from("Users").update(
+                        { set("username", newUserName) }
+                    ) {
+                        filter { eq("id", userId) }
+                    }
+                    Log.i("Profile", "[Profile]: Имя профиля успешно обновлено")
+                } catch (e: Exception) {
+                    Log.e("Profile", "[Profile]: Ошибка обновления профиля - ${e.message}")
+                    throw Exception(e.message ?: "Ошибка обновления профиля")
+                }
+            }
+
+
+
+
+
+
+        }
+
+		И интерфейсы игры:
+
+		package com.example.network.data.repository
+
+        import android.util.Log
+        import com.example.network.data.dto.GameDto
+        import com.example.network.data.dto.UsersDto
+        import com.example.network.data.mapper.toData
+        import com.example.network.data.mapper.toDomain
+        import com.example.network.data.mapper.toProfileModel
+        import com.example.network.data.network.SupaBase
+        import com.example.network.domain.model.GameModel
+        import com.example.network.domain.repository.GameRepository
+        import io.github.jan.supabase.auth.auth
+        import io.github.jan.supabase.postgrest.from
+        import kotlinx.coroutines.selects.select
+
+        class GameRepositoryImpl : GameRepository{
+            private val supabase = SupaBase.supabase
+            private val tag = "GameRepositoryImpl"
+
+            override suspend fun CreateGame(gameModule: GameModel){
+                try{
+                    val userId = supabase.auth.currentUserOrNull()?.id
+                        ?: throw IllegalStateException("Пользователь не авторизован")
+
+                    val creator = supabase.from("Users")
+                        .select {
+                            filter {
+                                eq("id", userId)
+                            }
+                        }
+                        .decodeSingle<UsersDto>()
+
+                    val gameDto = gameModule.copy(
+                        creatorId = userId,
+                        creatorName = creator.userName
+                    ).toData()
+
+                    supabase.from("Games").insert(gameDto)
+
+                    Log.i(tag, "Игра создаан- ${gameModule.title}")
+                }catch (e: Exception){
+                    Log.e(tag, "ОШибка создания игры - ${e.message}")
+                    throw Exception(e.message?:"Ошибка создания игры")
+                }
+            }
+
+            override suspend fun ListGame(): List<GameModel>{
+                return try{
+                    val dto = supabase.from("Games").select().decodeList<GameDto>()
+                    Log.i(tag, "Список игр получен")
+                    dto.map{it.toDomain()}
+                }catch (e: Exception){
+                    Log.e(tag, "Ошибка - ${e.message}")
+                    throw Exception(e.message?: "Ошибка")
+                }
+            }
+
+            override suspend fun GetInfoGame(id: String): GameModel{
+                return try{
+                    val dto = supabase.from("Games").select { filter { eq("id", id) } }.decodeSingle<GameDto>()
+                    Log.i(tag, "Получена информация об игре")
+                    dto.toDomain()
+                }catch (e: Exception){
+                    Log.e(tag, "Ошибка - ${e.message}")
+                    throw Exception(e.message?: "Ошибка")
+                }
+            }
+
+            override suspend fun ConnectionGame(id: String, opponentName: String) {
+                try{
+                    val userId = supabase.auth.currentUserOrNull()?.id
+                        ?: throw IllegalStateException("Пользователь не авторизован")
+
+                    supabase.from("Games")
+                        .update({
+                            set("opponent_id", userId)
+                            set("opponent_name", opponentName)
+                            set("status", "active")
+                        })
+                        {filter {
+                            eq("id", id)
+                        }}
+                    Log.i(tag, "Подключено к игре")
+                }catch (e: Exception){
+                    Log.e(tag, "Ошибка - ${e.message}")
+                    throw Exception(e.message?: "Ошибка подключения к игре")
+                }
+
+            }
+
+            override suspend fun SaveGame(id: String, winnerId: String, winningPrise: Int, earned: Int){
+                try{
+                    supabase.from("Games")
+                        .update(
+                            {
+                            set("status", "completed")
+                            set("winner_id", winnerId)
+                            }
+                        ){
+                            filter {
+                                eq("id", id)
+                            }
+                        }
+
+                    supabase.from("Users")
+                        .update(
+                            {
+                            set("earned", earned + winningPrise)
+                            }
+                        ){
+                            filter {
+                                eq("id", winnerId)
+                            }
+                        }
+
+                    Log.i(tag, "Игра сохранена")
+                }catch (e: Exception){
+                    Log.e(tag, "Ошибка - ${e.message}")
+                    throw Exception(e.message?: "Ошибка сохранения")
+                }
+
+            }
+        }

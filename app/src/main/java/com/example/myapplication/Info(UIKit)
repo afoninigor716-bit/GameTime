@@ -1,0 +1,70 @@
+Разработка UIKit и StoryBook
+I. Создание отдельно Git-репозитория
+II. Создать новый проект в Android-Studio.
+	I. В новом проекте создать module-library uikit. Создать папку с ресурсами drawable(изображения) и font(шрифты). В файле build.gradle.kts (: uikit) в блоке plugin{...} добавить строку alias(libs.plugins.kotlin.compose). В блок зависимостей в том же файле внести все зависимости из файла build.gradle.kts (: app). Синхронизировать.
+	II. Привязать проект к Git-репозиторию
+		В терминале Android-Studio выполнить команды:
+		git init
+		git branch -M main
+		git remote add origin [ссылка на git-репозиторий]
+		git add .
+		git commit -m "Initial UIKit library"
+		git push -u origin main
+		git checkout -b sprint-1
+	III. Написание компонентов, цветов и типографики. Пушинг в ветку спринт-1. Запрос на слияние с main.
+III. Создание StoryBook для вывода основных компонентов на экран.
+	I. Создание отдельного Git-репозитория
+	II. Создание нового проекта в Android-Studio
+		I. Привязать новый проект к Git-репозиторию
+			В терминале Android-Studio выполнить команды:
+			git init
+			git branch -M main
+			git remote add origin [ссылка на git-репозиторий]
+			git add .
+			git commit -m "StoryBook"
+			git push -u origin main
+			git checkout -b sprint-1
+III. Подключение UIKit с помощью JitPack
+	I. В подключаемом проекте, в файле build.gradle.kts(uikit):
+       //...
+       android {
+            //...
+            publishing{
+                singleVariant("release")
+            }
+       }
+       apply(plugin = "maven-publish")
+       afterEvaluate {
+            extensions.configure<PublishingExtension>{
+                publications {
+                    create<MavenPublication>("release") {
+                        from(components["release"])
+                    }
+                }
+            }
+       }
+       //...
+       2. Коммит на гитхаб в публичный репозиторий
+       3. На странице проекта гитхаб Releases -> New release -> Tag -> New tag -> Впиши
+       версию тега, к примеру "1.0.0" -> Publish release
+
+	II. Зайти на сайт https://jitpack.io/ в строку поиска ввести:
+	    ![[Pasted image 20261208221551.png|402]]
+		При зеленом значке получить строчку кода для следующих действий. ![[Pasted image 20261208223133.png|523]]
+	III. 4. В основном проекте, в файле settings.gradle.kts:
+         //...
+         dependencyResolutionManagement {
+            //...
+            repositories {
+                //...
+                maven("https://jitpack.io")
+            }
+         }
+         //...
+         5. В основном проекте, в файле build.gradle.kts(app):
+         dependencies {
+            //...
+            implementation("com.github.USERNAME:PROJECT_NAME:RELEASE_VERSION")
+         }
+         6. Вызывать функции можно просто по их имени, студия должна сама давать подсказки
+         из com.example.uikit...
